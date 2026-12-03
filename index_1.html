@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>ダンスシンクロ判定</title>
+<style>
+  :root{color-scheme:dark;--bg:#0c1020;--card:#171d33;--ink:#eef1fb;--sub:#9aa5c7;--accent:#ff4f9a;--cyan:#37d6ff;--ok:#32d583;--mid:#ffd23f;--bad:#ff5a5a}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.6}
+  [hidden]{display:none!important}
+  button{font:inherit;border:0;border-radius:12px;padding:12px 20px;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
+  button.sec{background:#38415f}
+  button:disabled{opacity:.45;cursor:default}
+  select,input[type=file]{font:inherit;font-size:14px;color:var(--ink);background:#232b48;border:1px solid #38415f;border-radius:8px;padding:6px}
+  input[type=file]{width:100%}
+  #setup,#result{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 14px 60px;overflow-y:auto;height:100%}
+  h1{font-size:22px;margin:4px 0 2px}
+  .sub{font-size:13px;color:var(--sub);margin:0 0 10px}
+  .card{background:var(--card);border-radius:14px;padding:14px;margin:12px 0}
+  .card h2{font-size:15px;margin:0 0 8px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  .row label{font-size:13px;display:flex;flex-direction:column;gap:2px;color:var(--sub)}
+  .chk{flex-direction:row!important;align-items:center;gap:6px!important;color:var(--ink)!important}
+  .note{font-size:12px;color:var(--sub);margin:6px 0 0}
+  .ok{color:var(--ok)}.warn{color:var(--mid)}.err{color:var(--bad)}
+  #msg{min-height:1.6em;font-size:14px}
+
+  #play{position:fixed;inset:0;display:grid;grid-template-rows:1fr 1fr;background:#000}
+  @media (orientation:landscape){#play{grid-template-rows:1fr;grid-template-columns:1fr 1fr}}
+  .pane{position:relative;overflow:hidden;min-height:0;min-width:0}
+  .pane canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .tag{position:absolute;left:8px;top:calc(env(safe-area-inset-top) + 6px);font-size:12px;background:rgba(0,0,0,.55);padding:2px 10px;border-radius:999px}
+  #hud{position:absolute;inset:0;pointer-events:none}
+  #score{position:absolute;right:10px;top:6px;font-size:44px;font-weight:800;text-shadow:0 2px 8px #000;font-variant-numeric:tabular-nums}
+  #scoreLabel{position:absolute;right:12px;top:54px;font-size:11px;color:#dfe6ff;text-shadow:0 1px 4px #000}
+  #bars{position:absolute;left:10px;right:10px;bottom:10px;display:flex;gap:10px}
+  .bar{flex:1;background:rgba(0,0,0,.55);border-radius:8px;padding:4px 8px;font-size:12px}
+  .bar i{display:block;height:8px;border-radius:4px;background:#444;margin-top:2px;overflow:hidden}
+  .bar b{display:block;height:100%;width:0;background:var(--ok);transition:width .12s}
+  #warn{position:absolute;left:0;right:0;top:46%;text-align:center;font-size:15px;font-weight:700;color:var(--mid);text-shadow:0 2px 8px #000;padding:0 16px}
+  #time{position:absolute;left:78px;top:calc(env(safe-area-inset-top) + 6px);font-size:13px;background:rgba(0,0,0,.55);padding:2px 10px;border-radius:999px}
+  #quit{position:absolute;pointer-events:auto;left:10px;top:34px;padding:4px 12px;font-size:12px;border-radius:999px}
+  #count{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);
+    font-size:110px;font-weight:800;text-shadow:0 4px 18px #000;z-index:5;pointer-events:none}
+
+  #bigScore{font-size:76px;font-weight:800;text-align:center;line-height:1.1;margin:6px 0 0}
+  #bigMsg{text-align:center;color:var(--sub);margin:0 0 6px}
+  .two{display:flex;gap:10px}.two>div{flex:1;text-align:center;background:#1f2745;border-radius:12px;padding:10px}
+  .two b{display:block;font-size:26px}
+  #tl{width:100%;height:56px;border-radius:6px;display:block;margin-top:6px;background:#10152a}
+  ul{padding-left:18px;margin:6px 0}
+  video#refv,video#camv{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+
+<main id="setup">
+  <h1>💃 ダンスシンクロ判定</h1>
+  <p class="sub">お手本の上半身の動きに、どれだけ合わせて踊れたかを採点します。カメラ映像は端末の中だけで処理され、送信・保存されません。</p>
+
+  <div class="card">
+    <h2>① お手本データ（JSON）</h2>
+    <div id="refStatus" class="note">読み込み中…</div>
+    <div class="row"><input type="file" id="jsonFile" accept=".json,application/json"></div>
+    <div class="note">お手本データ作成ツールで作ったJSONを選びます。<code>reference.json</code> という名前でこのページと同じ場所に置くと、自動で読み込まれます。</div>
+  </div>
+
+  <div class="card">
+    <h2>② お手本の動画と音楽（この端末のファイル）</h2>
+    <div class="row"><input type="file" id="videoFile" accept="video/*"></div>
+    <div id="videoStatus" class="note">データを作ったときと同じ動画を選んでください。選ばない場合は、音楽なしでお手本の骨格だけが動きます。動画は端末の中で再生するだけで、アップロードされません。</div>
+  </div>
+
+  <div class="card">
+    <h2>③ 設定</h2>
+    <div class="row">
+      <label>むずかしさ
+        <select id="level">
+          <option value="easy">やさしい</option>
+          <option value="normal" selected>ふつう</option>
+          <option value="hard">きびしい</option>
+        </select>
+      </label>
+      <label>お手本の向き
+        <select id="mirror">
+          <option value="1" selected>鏡（お手本を左右反転・同じ側の腕で）</option>
+          <option value="0">そのまま（画面で見たとおりに）</option>
+        </select>
+      </label>
+      <label>認識モデル
+        <select id="model">
+          <option value="full" selected>高精度</option>
+          <option value="lite">軽い（動作が重いとき）</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="showRef" checked>お手本の骨格を表示</label>
+      <label class="chk"><input type="checkbox" id="showGhost" checked>自分の画面にお手本の腕を重ねる</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><button id="go" disabled>カメラをオンにして始める</button></div>
+    <div id="msg"></div>
+    <div class="note">胸から上が全部入る位置に立ってください。腕を広げても画面から出ない距離がめやすです。イヤホンをつけると音楽が聞きやすく、判定も安定します（Bluetoothは音が遅れることがあります）。</div>
+  </div>
+</main>
+
+<section id="play" hidden>
+  <div class="pane" id="refPane">
+    <canvas id="refCv"></canvas>
+    <div class="tag">お手本</div>
+  </div>
+  <div class="pane" id="usrPane">
+    <canvas id="usrCv"></canvas>
+    <div class="tag">あなた</div>
+    <div id="hud">
+      <div id="time">0.0 / 0.0</div>
+      <button id="quit" class="sec">やめる</button>
+      <div id="score">--</div><div id="scoreLabel">いまの一致度</div>
+      <div id="warn"></div>
+      <div id="bars">
+        <div class="bar">左腕<i><b id="barL"></b></i></div>
+        <div class="bar">右腕<i><b id="barR"></b></i></div>
+      </div>
+    </div>
+  </div>
+</section>
+<div id="count" hidden></div>
+
+<main id="result" hidden>
+  <h1>けっか</h1>
+  <div id="bigScore">--</div>
+  <p id="bigMsg"></p>
+  <div class="card">
+    <div class="two">
+      <div>左腕<b id="rL">--</b></div>
+      <div>右腕<b id="rR">--</b></div>
+      <div>タイミング<b id="rLag" style="font-size:16px;margin-top:6px">--</b></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>時間ごとの一致度</h2>
+    <canvas id="tl" width="600" height="56"></canvas>
+    <div class="note">緑：よく合っている／黄：もう少し／赤：ずれている／灰：採点できなかった</div>
+    <h2 style="margin-top:14px">ずれていた場面</h2>
+    <ul id="worst"></ul>
+    <div id="rNote" class="note"></div>
+  </div>
+  <div class="card">
+    <div class="row">
+      <button id="again">もういちど</button>
+      <button id="back" class="sec">設定にもどる</button>
+    </div>
+    <div class="note">点数は、動かずにいた場合を0点、お手本と完全に同じ動きを100点として計算しています。測っているのは「腕のポーズの近さ」で、表情や体の使い方、迫力までは測っていません。</div>
+  </div>
+</main>
+
+<video id="refv" playsinline preload="auto"></video>
+<video id="camv" playsinline muted></video>
+
+<script type="module">
+//#core-start
+const PI = Math.PI;
+const VMIN = 0.5;
+const wrap = (a) => { a = (a + PI) % (2 * PI); if (a < 0) a += 2 * PI; return a - PI; };
+const ramp = (d, full, zero) => d <= full ? 1 : d >= zero ? 0 : 1 - (d - full) / (zero - full);
+const okp = (p) => !!p && p.v >= VMIN;
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+
+const LEVELS = {
+  easy:   { aFull: 25, aZero: 80, pFull: 0.35, pZero: 1.2, win: 0.5,  pen: 0.25 },
+  normal: { aFull: 15, aZero: 60, pFull: 0.25, pZero: 1.0, win: 0.35, pen: 0.25 },
+  hard:   { aFull: 10, aZero: 45, pFull: 0.18, pZero: 0.7, win: 0.2,  pen: 0.25 },
+};
+
+// P: { id: {x, y, v} }（ピクセル座標）。肩の線を基準にした向きと手首の位置を返す
+function computeFeatures(P) {
+  const Ls = P[11], Rs = P[12];
+  if (!okp(Ls) || !okp(Rs)) return null;
+  const sw = Math.hypot(Ls.x - Rs.x, Ls.y - Rs.y);
+  if (sw < 1) return null;
+  const base = Math.atan2(Ls.y - Rs.y, Ls.x - Rs.x);
+  const cb = Math.cos(base), sb = Math.sin(base);
+  const cx = (Ls.x + Rs.x) / 2, cy = (Ls.y + Rs.y) / 2;
+  const dir = (a, b) => wrap(Math.atan2(b.y - a.y, b.x - a.x) - base);
+  const arm = (s, e, w, i) => {
+    const S = P[s], E = P[e], W = P[w], I = P[i];
+    const o = { ua: null, fa: null, ha: null, wx: null, wy: null };
+    if (okp(E)) o.ua = dir(S, E);
+    if (okp(E) && okp(W)) o.fa = dir(E, W);
+    if (okp(W) && okp(I)) o.ha = dir(W, I);
+    if (okp(W)) {
+      const dx = W.x - cx, dy = W.y - cy;
+      o.wx = (dx * cb + dy * sb) / sw;
+      o.wy = (-dx * sb + dy * cb) / sw;
+    }
+    return o;
+  };
+  return { sw, cx, cy, L: arm(11, 13, 15, 19), R: arm(12, 14, 16, 20) };
+}
+const nn = (v, f) => v == null ? null : f(v);
+const reflectArm = (a) => ({ ua: nn(a.ua, (v) => wrap(PI - v)), fa: nn(a.fa, (v) => wrap(PI - v)),
+  ha: nn(a.ha, (v) => wrap(PI - v)), wx: nn(a.wx, (v) => -v), wy: a.wy });
+// 鏡モード：同じ側の腕どうし。そのまま：画面で見て同じ側（左右を入れかえて反転）
+const userView = (F, mirror) => mirror ? { L: F.L, R: F.R } : { L: reflectArm(F.R), R: reflectArm(F.L) };
+
+function armScore(r, u, p, wt) {
+  let sum = 0, w = 0, main = false;
+  const ang = (a, b, k, isMain) => {
+    if (a == null || b == null || k <= 0) return;
+    const d = Math.abs(wrap(a - b)) * 180 / PI;
+    sum += k * ramp(d, p.aFull, p.aZero); w += k; if (isMain) main = true;
+  };
+  ang(r.ua, u.ua, wt.ua, true); ang(r.fa, u.fa, wt.fa, true); ang(r.ha, u.ha, wt.ha, false);
+  if (r.wx != null && u.wx != null && wt.pos > 0) {
+    sum += wt.pos * ramp(Math.hypot(r.wx - u.wx, r.wy - u.wy), p.pFull, p.pZero); w += wt.pos;
+  }
+  return main && w > 0 ? { s: sum / w, w } : null;
+}
+
+// 時刻 t の前後 ±win 秒のお手本ポーズの中で、いちばん近いものと比べる（ズレるほど少し減点）
+function matchFrame(ref, uF, t, p) {
+  const fps = ref.fps, j0 = Math.round(t * fps), Wf = Math.max(1, Math.round(p.win * fps));
+  let best = null, raw = null, center = null;
+  for (let k = 0; k <= 2 * Wf; k++) {
+    const off = k === 0 ? 0 : (k % 2 ? (k + 1) / 2 : -k / 2); // 0, +1, -1, +2, -2 … 中心に近い順
+    const j = j0 + off; if (j < 0 || j >= ref.N) continue;
+    const rf = ref.feats[j]; if (!rf) continue;
+    const aL = armScore(rf.L, uF.L, p, ref.wts.L), aR = armScore(rf.R, uF.R, p, ref.wts.R);
+    if (!aL && !aR) continue;
+    const base = ((aL ? aL.s * aL.w : 0) + (aR ? aR.s * aR.w : 0)) / ((aL ? aL.w : 0) + (aR ? aR.w : 0));
+    const f = 1 - p.pen * Math.abs(off) / Wf, tot = base * f;
+    if (!best || tot > best.tot) best = { tot, L: aL ? aL.s * f : null, R: aR ? aR.s * f : null };
+    if (off === 0) center = base;
+    if (!raw || base > raw.base + 1e-6) raw = { base, dt: off / fps }; // 同点なら中心に近い方が残る
+  }
+  // gain：時刻をずらしたほうが、ずらさないときより どれだけ一致度が上がるか（ずれの推定に使える場面かどうか）
+  return best ? { ...best, dt: raw.dt, gain: center == null ? 0 : raw.base - center } : null;
+}
+
+// お手本の中でその項目がどれだけ動くか（ばらつき）。ほとんど動かない項目は判定に使っても意味がないので、重みを下げる
+function spreadAngle(vals) {
+  if (vals.length < 5) return 0;
+  let sx = 0, sy = 0; vals.forEach((a) => { sx += Math.cos(a); sy += Math.sin(a); });
+  const m = Math.atan2(sy, sx);
+  return median(vals.map((a) => Math.abs(wrap(a - m)))) * 180 / PI;
+}
+function spreadPos(xs, ys) {
+  if (xs.length < 5) return 0;
+  const mx = median(xs), my = median(ys);
+  return median(xs.map((x, i) => Math.hypot(x - mx, ys[i] - my)));
+}
+function makeWeights(feats) {
+  const out = {};
+  for (const side of ["L", "R"]) {
+    const g = (k) => feats.filter(Boolean).map((f) => f[side][k]).filter((v) => v != null);
+    const wx = [], wy = [];
+    feats.forEach((f) => { if (f && f[side].wx != null) { wx.push(f[side].wx); wy.push(f[side].wy); } });
+    const fit = (spread, target) => Math.min(1, Math.max(0.15, spread / target));
+    out[side] = {
+      ua: 0.3 * fit(spreadAngle(g("ua")), 30),
+      fa: 0.3 * fit(spreadAngle(g("fa")), 30),
+      ha: 0.15 * fit(spreadAngle(g("ha")), 30),
+      pos: 0.25 * fit(spreadPos(wx, wy), 0.5),
+    };
+  }
+  return out;
+}
+
+// お手本JSON → 採点用データ（外れ値の除去、短い欠けの補間、特徴量の計算）
+function prepareRef(json) {
+  if (!json || json.format !== "dance-reference" || !Array.isArray(json.frames) || !json.frames.length)
+    throw new Error("お手本データの形式が違います");
+  const K = json.keypoints, fr = json.frames, N = fr.length;
+  const fps = json.source.fps, w = json.source.width, h = json.source.height;
+  const X = {}, Y = {}, V = {};
+  K.forEach((id) => { X[id] = new Float32Array(N); Y[id] = new Float32Array(N); V[id] = new Float32Array(N); });
+  fr.forEach((f, i) => {
+    if (!f.k) return;
+    K.forEach((id, j) => { X[id][i] = f.k[j][0]; Y[id][i] = f.k[j][1]; V[id][i] = f.k[j][2]; });
+  });
+  // 1) 別の人に一瞬飛んだフレームを除く
+  const info = Array.from({ length: N }, (_, i) => (V[11][i] >= VMIN && V[12][i] >= VMIN) ? {
+    cx: (X[11][i] + X[12][i]) / 2 * w, cy: (Y[11][i] + Y[12][i]) / 2 * h,
+    sw: Math.hypot((X[11][i] - X[12][i]) * w, (Y[11][i] - Y[12][i]) * h) } : null);
+  const bad = [];
+  for (let i = 0; i < N; i++) {
+    if (!info[i]) continue;
+    const nb = [];
+    for (let j = Math.max(0, i - 6); j <= Math.min(N - 1, i + 6); j++) if (j !== i && info[j]) nb.push(info[j]);
+    if (nb.length < 4) continue;
+    const mcx = median(nb.map((o) => o.cx)), mcy = median(nb.map((o) => o.cy)), msw = median(nb.map((o) => o.sw));
+    if (Math.hypot(info[i].cx - mcx, info[i].cy - mcy) > 0.6 * msw || info[i].sw < 0.7 * msw || info[i].sw > 1.4 * msw) bad.push(i);
+  }
+  bad.forEach((i) => K.forEach((id) => { V[id][i] = 0; }));
+  // 2) 12フレーム（約0.4秒）までの欠けは前後から補間する
+  let filled = 0;
+  K.forEach((id) => {
+    let prev = -1;
+    for (let i = 0; i < N; i++) {
+      if (V[id][i] < VMIN) continue;
+      if (prev >= 0 && i - prev > 1 && i - prev - 1 <= 12) {
+        for (let k = prev + 1; k < i; k++) {
+          const a = (k - prev) / (i - prev);
+          X[id][k] = X[id][prev] + (X[id][i] - X[id][prev]) * a;
+          Y[id][k] = Y[id][prev] + (Y[id][i] - Y[id][prev]) * a;
+          V[id][k] = 0.6; filled++;
+        }
+      }
+      prev = i;
+    }
+  });
+  // 3) 特徴量
+  const norm = [], feats = [];
+  for (let i = 0; i < N; i++) {
+    const n = {}, P = {};
+    K.forEach((id) => {
+      n[id] = { x: X[id][i], y: Y[id][i], v: V[id][i] };
+      P[id] = { x: X[id][i] * w, y: Y[id][i] * h, v: V[id][i] };
+    });
+    norm.push(n); feats.push(computeFeatures(P));
+  }
+  return { fps, N, dur: json.source.duration || N / fps, w, h, norm, feats, wts: makeWeights(feats),
+    stats: { bad: bad.length, filled, usable: feats.filter(Boolean).length } };
+}
+
+// 「動かずに、お手本のどれか1つのポーズで固まっていた」場合に取れる最高点。これを0点の基準にする
+function staticBaseline(ref, p) {
+  const step = Math.max(1, Math.floor(ref.N / 40)), cand = [];
+  for (let c = 0; c < ref.N; c += step) if (ref.feats[c]) cand.push(ref.feats[c]);
+  let best = 0;
+  for (const F of cand) {
+    let sum = 0, n = 0;
+    for (let i = 0; i < ref.N; i += 2) { const m = matchFrame(ref, F, i / ref.fps, p); if (m) { sum += m.tot; n++; } }
+    if (n && sum / n > best) best = sum / n;
+  }
+  return Math.min(best, 0.9);
+}
+const adjust = (x, b) => x == null ? null : Math.max(0, Math.min(1, (x - b) / (1 - b)));
+
+// 採点結果のまとめ。series: [{t, tot, L, R, dt}]（tot が null = 採点できなかったフレーム）
+function analyze(series, binSec = 0.5) {
+  const sc = series.filter((s) => s.tot != null);
+  if (sc.length < 5) return null;
+  const Ls = sc.filter((s) => s.L != null).map((s) => s.L);
+  const Rs = sc.filter((s) => s.R != null).map((s) => s.R);
+  const good = sc.filter((s) => s.tot >= 0.5);
+  const inf = good.filter((s) => (s.gain || 0) >= 0.08).map((s) => -s.dt);
+  const lag = inf.length >= 15 ? mean(inf) : (good.length >= 10 ? 0 : null);
+  const bins = new Map();
+  sc.forEach((s) => { const b = Math.floor(s.t / binSec); if (!bins.has(b)) bins.set(b, []); bins.get(b).push(s); });
+  const arr = [...bins.entries()].sort((a, b) => a[0] - b[0]).map(([b, list]) => {
+    const l = list.filter((s) => s.L != null).map((s) => s.L), r = list.filter((s) => s.R != null).map((s) => s.R);
+    return { t: b * binSec, n: list.length, tot: mean(list.map((s) => s.tot)), L: l.length ? mean(l) : null, R: r.length ? mean(r) : null };
+  });
+  const worst = [];
+  [...arr].filter((b) => b.n >= 4).sort((a, b) => a.tot - b.tot).forEach((b) => {
+    if (b.tot < 0.6 && worst.length < 3 && worst.every((x) => Math.abs(x.t - b.t) >= 1.5)) worst.push(b);
+  });
+  worst.sort((a, b) => a.t - b.t);
+  return { tot: mean(sc.map((s) => s.tot)), L: Ls.length ? mean(Ls) : null, R: Rs.length ? mean(Rs) : null,
+    lag, bins: arr, worst,
+    coverage: { L: Ls.length / sc.length, R: Rs.length / sc.length, scored: sc.length, all: series.length } };
+}
+//#core-end
+
+/* ====================== ここから画面まわり ====================== */
+const $ = (id) => document.getElementById(id);
+const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const BUNDLE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const MODELS = {
+  full: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",
+  lite: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+};
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [15, 19], [16, 20]];
+const LEFT_IDS = new Set([13, 15, 19]);
+const refVid = $("refv"), camVid = $("camv");
+const refCv = $("refCv"), usrCv = $("usrCv");
+const refCtx = refCv.getContext("2d"), usrCtx = usrCv.getContext("2d");
+
+const S = {
+  base: 0, ref: null, refName: "", hasVideo: false, videoUrl: null,
+  params: LEVELS.normal, mirror: true, showRef: true, showGhost: true,
+  stream: null, landmarker: null, modelKey: null, camW: 0, camH: 0,
+  active: false, phase: "idle", t0: 0, series: [],
+  liveTot: null, liveL: null, liveR: null, lastF: null, lastLm: null, lastCamT: -1, lastBody: 0,
+};
+
+const setMsg = (t, cls = "") => { const m = $("msg"); m.textContent = t; m.className = cls; };
+
+/* ---------- お手本データ ---------- */
+function loadRef(json, name) {
+  try {
+    S.ref = prepareRef(json); S.refName = name;
+    const st = S.ref.stats;
+    $("refStatus").className = "note ok";
+    $("refStatus").textContent = `読み込みました：${name}（${S.ref.dur.toFixed(1)}秒、採点に使えるフレーム ${Math.round(st.usable / S.ref.N * 100)}％）`;
+  } catch (e) {
+    S.ref = null; $("refStatus").className = "note err"; $("refStatus").textContent = "読み込めませんでした：" + e.message;
+  }
+  updateGo();
+}
+$("jsonFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try { loadRef(JSON.parse(await f.text()), f.name); }
+  catch (err) { S.ref = null; $("refStatus").className = "note err"; $("refStatus").textContent = "JSONとして読めませんでした。"; updateGo(); }
+});
+(async () => {
+  try {
+    const r = await fetch("reference.json", { cache: "no-store" });
+    if (r.ok) loadRef(await r.json(), "reference.json");
+    else throw new Error("none");
+  } catch (e) {
+    if (!S.ref) { $("refStatus").className = "note"; $("refStatus").textContent = "まだ読み込まれていません。下から選んでください。"; }
+  }
+})();
+
+$("videoFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  if (S.videoUrl) URL.revokeObjectURL(S.videoUrl);
+  S.videoUrl = URL.createObjectURL(f); refVid.src = S.videoUrl; S.hasVideo = false;
+  const st = $("videoStatus"); st.className = "note"; st.textContent = "動画を読み込み中…";
+  try {
+    await new Promise((res, rej) => { refVid.onloadedmetadata = res; refVid.onerror = () => rej(new Error("再生できない動画です")); });
+    S.hasVideo = true;
+    let t = `読み込みました：${f.name}（${refVid.duration.toFixed(1)}秒）`, cls = "note ok";
+    if (S.ref && Math.abs(refVid.duration - S.ref.dur) > 0.3) {
+      t += `\n⚠ お手本データは ${S.ref.dur.toFixed(1)} 秒です。データを作った動画と違うと、タイミングがずれます。`; cls = "note warn";
+    }
+    st.style.whiteSpace = "pre-line"; st.className = cls; st.textContent = t;
+  } catch (err) { st.className = "note err"; st.textContent = err.message; }
+});
+const updateGo = () => { $("go").disabled = !S.ref; };
+
+/* ---------- カメラと認識 ---------- */
+async function startCamera() {
+  if (S.stream) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("このブラウザ/URLではカメラが使えません。https:// のページで開いてください。");
+  S.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
+  camVid.srcObject = S.stream; await camVid.play();
+  S.camW = camVid.videoWidth; S.camH = camVid.videoHeight;
+}
+async function getLandmarker(key) {
+  if (S.landmarker && S.modelKey === key) return;
+  if (S.landmarker) { S.landmarker.close(); S.landmarker = null; }
+  const { PoseLandmarker, FilesetResolver } = await import(BUNDLE_URL);
+  const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
+  const opt = (delegate) => ({ baseOptions: { modelAssetPath: MODELS[key], delegate }, runningMode: "VIDEO", numPoses: 1,
+    minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.4 });
+  try { S.landmarker = await PoseLandmarker.createFromOptions(fileset, opt("GPU")); }
+  catch (e) { console.warn("GPUが使えないのでCPUで動かします", e); S.landmarker = await PoseLandmarker.createFromOptions(fileset, opt("CPU")); }
+  S.modelKey = key;
+}
+
+/* ---------- 実行の流れ ---------- */
+$("go").addEventListener("click", async () => {
+  $("go").disabled = true; setMsg("準備中…（初回は認識モデルの読み込みに少しかかります）");
+  S.params = LEVELS[$("level").value]; S.mirror = $("mirror").value === "1";
+  S.base = staticBaseline(S.ref, S.params);
+  S.showRef = $("showRef").checked; S.showGhost = $("showGhost").checked;
+  try {
+    if (S.hasVideo) { // iPhoneなどで、あとから再生できるようにするための下準備
+      refVid.muted = true; try { await refVid.play(); } catch (e) {} refVid.pause(); refVid.currentTime = 0; refVid.muted = false;
+    }
+    await startCamera(); await getLandmarker($("model").value);
+  } catch (e) {
+    console.error(e);
+    setMsg((e && e.name === "NotAllowedError") ? "カメラの使用が許可されていません。ブラウザの設定で許可してください。" : "うまく起動できませんでした：" + (e && e.message ? e.message : e), "err");
+    updateGo(); return;
+  }
+  setMsg(""); updateGo(); showPlay(); beginCountdown();
+});
+$("again").addEventListener("click", () => { $("result").hidden = true; showPlay(); beginCountdown(); });
+$("back").addEventListener("click", () => { $("result").hidden = true; $("setup").hidden = false; });
+$("quit").addEventListener("click", () => { stopAll(); $("play").hidden = true; $("setup").hidden = false; });
+
+function showPlay() {
+  $("setup").hidden = true; $("result").hidden = true; $("play").hidden = false;
+  S.active = true; fitCanvases(); requestAnimationFrame(loop);
+}
+function stopAll() { S.active = false; S.phase = "idle"; refVid.pause(); $("count").hidden = true; }
+
+function beginCountdown() {
+  S.phase = "count"; S.series = []; S.liveTot = S.liveL = S.liveR = null;
+  try { refVid.currentTime = 0; } catch (e) {}
+  const c = $("count"); c.hidden = false; let n = 3; c.textContent = n;
+  const tick = () => {
+    if (S.phase !== "count") { c.hidden = true; return; }
+    n--;
+    if (n > 0) { c.textContent = n; setTimeout(tick, 1000); }
+    else { c.hidden = true; startRun(); }
+  };
+  setTimeout(tick, 1000);
+}
+function startRun() {
+  S.phase = "run"; S.t0 = performance.now();
+  if (S.hasVideo) { refVid.currentTime = 0; refVid.play().catch(() => {}); }
+}
+const curT = () => S.phase !== "run" ? 0 : (S.hasVideo ? refVid.currentTime : (performance.now() - S.t0) / 1000);
+
+function finish() {
+  S.phase = "done"; refVid.pause();
+  const a = analyze(S.series);
+  S.active = false; $("play").hidden = true; $("result").hidden = false;
+  renderResult(a);
+}
+
+/* ---------- 1フレームぶんの処理 ---------- */
+function detect(now, t) {
+  if (!S.landmarker || camVid.readyState < 2 || camVid.currentTime === S.lastCamT) return;
+  S.lastCamT = camVid.currentTime;
+  let res; try { res = S.landmarker.detectForVideo(camVid, now); } catch (e) { return; }
+  const lm = res && res.landmarks && res.landmarks[0];
+  if (!lm) { S.lastLm = null; S.lastF = null; if (S.phase === "run") S.series.push({ t, tot: null, L: null, R: null, dt: 0 }); return; }
+  S.lastLm = lm;
+  const P = {};
+  [0, 11, 12, 13, 14, 15, 16, 19, 20].forEach((id) => { const l = lm[id]; P[id] = { x: l.x * S.camW, y: l.y * S.camH, v: l.visibility == null ? 1 : l.visibility }; });
+  const F = computeFeatures(P); S.lastF = F;
+  if (S.phase !== "run") return;
+  if (!F) { S.series.push({ t, tot: null, L: null, R: null, dt: 0 }); return; }
+  const m = matchFrame(S.ref, userView(F, S.mirror), t, S.params);
+  if (!m) { S.series.push({ t, tot: null, L: null, R: null, dt: 0 }); return; }
+  const tot = adjust(m.tot, S.base), L = adjust(m.L, S.base), R = adjust(m.R, S.base);
+  S.series.push({ t, tot, L, R, dt: m.dt, gain: m.gain });
+  const k = 0.15, up = (cur, v) => v == null ? cur : (cur == null ? v : cur + (v - cur) * k);
+  S.liveTot = up(S.liveTot, tot); S.liveL = up(S.liveL, L); S.liveR = up(S.liveR, R);
+}
+
+/* ---------- 描画 ---------- */
+let sz = { rw: 0, rh: 0, uw: 0, uh: 0 };
+function fitCanvases() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  [[refCv, refCtx, "r"], [usrCv, usrCtx, "u"]].forEach(([cv, cx, k]) => {
+    const r = cv.getBoundingClientRect(); cv.width = Math.max(2, r.width * dpr); cv.height = Math.max(2, r.height * dpr);
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0); sz[k + "w"] = r.width; sz[k + "h"] = r.height;
+  });
+}
+window.addEventListener("resize", () => { if (S.active) fitCanvases(); });
+
+const scoreColor = (v) => v == null ? "#ffffff" : v >= 0.7 ? "#32d583" : v >= 0.4 ? "#ffd23f" : "#ff5a5a";
+function drawArms(c, pt, lw, colL, colR) {
+  c.lineCap = "round";
+  for (const [a, b] of BONES) {
+    const p = pt(a), q = pt(b); if (!p || !q) continue;
+    c.strokeStyle = (a === 11 && b === 12) ? "#ffffff" : (LEFT_IDS.has(b) || (a === 11 && b === 13)) ? colL : colR;
+    c.lineWidth = lw; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y); c.stroke();
+  }
+  c.fillStyle = "#fff";
+  for (const id of [11, 12, 13, 14, 15, 16]) { const p = pt(id); if (p) { c.beginPath(); c.arc(p.x, p.y, lw * 0.9, 0, 2 * PI); c.fill(); } }
+}
+
+function drawRef(t) {
+  const c = refCtx, w = sz.rw, h = sz.rh, R = S.ref;
+  c.fillStyle = "#0b0f1a"; c.fillRect(0, 0, w, h);
+  const ar = R.w / R.h; let dw = w, dh = w / ar; if (dh > h) { dh = h; dw = h * ar; }
+  const ox = (w - dw) / 2, oy = (h - dh) / 2;
+  c.save(); if (S.mirror) { c.translate(w, 0); c.scale(-1, 1); }
+  if (S.hasVideo && refVid.readyState >= 2) c.drawImage(refVid, ox, oy, dw, dh);
+  else { c.fillStyle = "#161c2e"; c.fillRect(ox, oy, dw, dh); }
+  c.restore();
+  if (!S.showRef && S.hasVideo) return;
+  const j = Math.min(R.N - 1, Math.max(0, Math.round(t * R.fps))), n = R.norm[j];
+  const pt = (id) => { const p = n[id]; if (!p || p.v < VMIN) return null; const x = ox + p.x * dw; return { x: S.mirror ? w - x : x, y: oy + p.y * dh }; };
+  drawArms(c, pt, Math.max(3, w / 110), "#37d6ff", "#ff9f3a");
+}
+
+function drawUser(t) {
+  const c = usrCtx, w = sz.uw, h = sz.uh;
+  c.fillStyle = "#000"; c.fillRect(0, 0, w, h);
+  if (!S.camW || camVid.readyState < 2) return;
+  const s = Math.max(w / S.camW, h / S.camH), dw = S.camW * s, dh = S.camH * s, ox = (w - dw) / 2, oy = (h - dh) / 2;
+  c.save(); c.translate(w, 0); c.scale(-1, 1); c.drawImage(camVid, ox, oy, dw, dh); c.restore();
+  const toS = (nx, ny) => ({ x: w - (ox + nx * dw), y: oy + ny * dh });
+  // お手本の腕（ゴースト）を、自分の肩に合わせて重ねる
+  if (S.showGhost && S.lastF && S.phase !== "idle") {
+    const R = S.ref, j = Math.min(R.N - 1, Math.max(0, Math.round(t * R.fps))), n = R.norm[j];
+    if (R.feats[j] && n[11].v >= VMIN && n[12].v >= VMIN) {
+      const rcx = (n[11].x + n[12].x) / 2, rcy = (n[11].y + n[12].y) / 2;
+      const rsw = Math.hypot((n[11].x - n[12].x) * R.w, (n[11].y - n[12].y) * R.h), F = S.lastF;
+      const pt = (id) => {
+        const p = n[id]; if (!p || p.v < VMIN) return null;
+        let rx = (p.x - rcx) * R.w / rsw; const ry = (p.y - rcy) * R.h / rsw;
+        if (!S.mirror) rx = -rx;
+        return toS((F.cx + rx * F.sw) / S.camW, (F.cy + ry * F.sw) / S.camH);
+      };
+      c.globalAlpha = 0.55; drawArms(c, pt, Math.max(6, w / 55), "#37d6ff", "#ff9f3a"); c.globalAlpha = 1;
+    }
+  }
+  // 自分の骨格（一致度で色が変わる）
+  if (S.lastLm) {
+    const lm = S.lastLm;
+    const pt = (id) => { const l = lm[id]; if (!l || (l.visibility != null && l.visibility < VMIN)) return null; return toS(l.x, l.y); };
+    // 鏡モード：画面左の腕が左腕の色。ここでは自分の左右（解剖学的）に合わせて色を付ける
+    drawArms(c, pt, Math.max(3, w / 130), scoreColor(S.liveL), scoreColor(S.liveR));
+  }
+}
+
+let lastHud = "";
+function updateHud(t) {
+  const dur = S.ref.dur;
+  const txt = `${t.toFixed(1)} / ${dur.toFixed(1)}`;
+  if (txt !== lastHud) { $("time").textContent = txt; lastHud = txt; }
+  $("score").textContent = S.phase === "run" && S.liveTot != null ? Math.round(S.liveTot * 100) : "--";
+  $("barL").style.width = (S.liveL == null ? 0 : Math.round(S.liveL * 100)) + "%";
+  $("barR").style.width = (S.liveR == null ? 0 : Math.round(S.liveR * 100)) + "%";
+  $("barL").style.background = scoreColor(S.liveL); $("barR").style.background = scoreColor(S.liveR);
+  let warn = "";
+  if (!S.lastF) warn = "胸から上がうつるように立ってね";
+  $("warn").textContent = warn;
+}
+
+function loop(now) {
+  if (!S.active) return;
+  requestAnimationFrame(loop);
+  const t = curT();
+  detect(now, t);
+  drawRef(t); drawUser(t); updateHud(t);
+  if (S.phase === "run") {
+    const ended = S.hasVideo ? (refVid.ended || t >= S.ref.dur) : t >= S.ref.dur;
+    if (ended) finish();
+  }
+}
+
+/* ---------- 結果 ---------- */
+const pct = (v) => v == null ? "--" : Math.round(v * 100);
+function renderResult(a) {
+  const tl = $("tl"), c = tl.getContext("2d"); c.clearRect(0, 0, tl.width, tl.height);
+  const wl = $("worst"); wl.textContent = "";
+  if (!a) {
+    $("bigScore").textContent = "--"; $("bigMsg").textContent = "体がうつっていた時間が短く、採点できませんでした。胸から上が入る位置で、もう一度やってみましょう。";
+    $("rL").textContent = $("rR").textContent = $("rLag").textContent = "--"; $("rNote").textContent = ""; return;
+  }
+  const sc = Math.round(a.tot * 100);
+  $("bigScore").textContent = sc;
+  $("bigMsg").textContent = sc >= 85 ? "ほぼお手本どおり！" : sc >= 70 ? "かなりいい感じ！" : sc >= 50 ? "いい調子。もう少しで合ってきます" : "まずは腕の高さと向きから合わせてみましょう";
+  $("rL").textContent = pct(a.L); $("rR").textContent = pct(a.R);
+  let lagText = "--";
+  if (a.lag != null) lagText = a.lag > 0.12 ? `約${a.lag.toFixed(2)}秒\n遅れ気味` : a.lag < -0.12 ? `約${(-a.lag).toFixed(2)}秒\n先走り気味` : "ほぼぴったり";
+  $("rLag").style.whiteSpace = "pre-line"; $("rLag").textContent = lagText;
+  // 時間ごとのバー
+  const dur = S.ref.dur, bw = tl.width / (dur / 0.5);
+  c.fillStyle = "#3a4262"; c.fillRect(0, 0, tl.width, tl.height);
+  a.bins.forEach((b) => { c.fillStyle = scoreColor(b.tot); c.fillRect(b.t / dur * tl.width, 0, Math.max(1, bw - 1), tl.height); });
+  // ずれた場面
+  if (!a.worst.length) { const li = document.createElement("li"); li.textContent = "大きくずれた場面はありませんでした。"; wl.appendChild(li); }
+  a.worst.forEach((b) => {
+    const li = document.createElement("li");
+    let who = "両腕";
+    if (b.L != null && b.R != null) { if (b.L + 0.15 < b.R) who = "左腕"; else if (b.R + 0.15 < b.L) who = "右腕"; }
+    else if (b.L != null) who = "左腕"; else if (b.R != null) who = "右腕";
+    li.textContent = `${b.t.toFixed(1)}秒ごろ：${who}がずれていました（一致度 ${Math.round(b.tot * 100)}）`;
+    wl.appendChild(li);
+  });
+  const notes = [];
+  const cv = a.coverage;
+  if (cv.scored / cv.all < 0.7) notes.push(`採点できたのは全体の${Math.round(cv.scored / cv.all * 100)}％でした。体が画面から外れたり、お手本が隠れていた時間は含まれていません。`);
+  if (cv.L < 0.6) notes.push("左手がうつっていない時間が長めでした。");
+  if (cv.R < 0.6) notes.push("右手がうつっていない時間が長めでした。");
+  $("rNote").style.whiteSpace = "pre-line"; $("rNote").textContent = notes.join("\n");
+}
+</script>
+</body>
+</html>
